@@ -23,7 +23,7 @@
         }
         .main-wrapper {
             display: grid;
-            grid-template-columns: 430px 1fr;
+            grid-template-columns: 440px 1fr;
             gap: 24px;
             width: 100%;
             max-width: 1400px;
@@ -91,10 +91,10 @@
         }
 
         .form-body {
-            padding: 26px;
+            padding: 24px;
             display: flex;
             flex-direction: column;
-            gap: 16px;
+            gap: 15px;
         }
 
         .category-switcher {
@@ -141,7 +141,7 @@
             padding: 12px 14px;
             border: 1.5px solid #cbd5e1;
             border-radius: 10px;
-            font-size: 0.95rem;
+            font-size: 0.92rem;
             outline: none;
             width: 100%;
             background-color: #ffffff;
@@ -150,6 +150,30 @@
         .form-control:focus {
             border-color: #2563eb;
             box-shadow: 0 0 0 3px rgba(37, 99, 235, 0.15);
+        }
+        .form-control option:disabled {
+            color: #b91c1c;
+            background-color: #fef2f2;
+            font-weight: 600;
+        }
+        .ocupados-hint {
+            font-size: 0.8rem;
+            padding: 9px 11px;
+            border-radius: 8px;
+            line-height: 1.4;
+            display: none;
+        }
+        .ocupados-hint.tiene-reservas {
+            display: block;
+            background-color: #fef2f2;
+            border: 1.5px solid #fca5a5;
+            color: #991b1b;
+        }
+        .ocupados-hint.todo-libre {
+            display: block;
+            background-color: #f0fdf4;
+            border: 1px solid #bbf7d0;
+            color: #166534;
         }
         .date-nav-bar {
             display: flex;
@@ -175,7 +199,7 @@
             display: flex;
             flex-direction: column;
             gap: 10px;
-            margin-top: 8px;
+            margin-top: 6px;
         }
         .btn {
             padding: 14px;
@@ -185,16 +209,17 @@
             font-size: 1rem;
             cursor: pointer;
             color: #ffffff;
-            transition: opacity 0.2s, transform 0.1s;
+            transition: opacity 0.2s, transform 0.1s, background-color 0.2s;
         }
         .btn:active {
             transform: scale(0.99);
         }
         .btn:disabled {
-            opacity: 0.6;
+            opacity: 0.65;
             cursor: not-allowed;
         }
         .btn-primary { background-color: #2563eb; }
+        .btn-conflict { background-color: #dc2626; }
         .btn-success { background-color: #059669; }
         .status-msg {
             font-size: 0.9rem;
@@ -421,13 +446,13 @@
 
             <div class="form-group">
                 <label for="cboCancha" id="lblEspacio">Cancha / Sede:</label>
-                <select id="cboCancha" class="form-control" onchange="verificarCruceEnVivo()"></select>
+                <select id="cboCancha" class="form-control" onchange="alCambiarEspacioOFecha()"></select>
             </div>
 
             <div class="time-row">
                 <div class="form-group">
                     <label for="cboHoraInicio">Desde (Inicio):</label>
-                    <select id="cboHoraInicio" class="form-control" onchange="verificarCruceEnVivo()">
+                    <select id="cboHoraInicio" class="form-control" onchange="alCambiarHoraInicio()">
                         <option value="">-- Inicio --</option>
                     </select>
                 </div>
@@ -439,6 +464,8 @@
                 </div>
             </div>
 
+            <div id="lblHorasOcupadasDia" class="ocupados-hint"></div>
+
             <div class="form-group">
                 <label for="txtNombre">Nombre del Titular / Cliente:</label>
                 <input type="text" id="txtNombre" class="form-control" placeholder="Ej. Juan Pérez">
@@ -447,7 +474,7 @@
             <div class="cloud-badge" id="lblSyncStatus">🟡 Conectando con Google Drive...</div>
 
             <div class="btn-group">
-                <button type="button" class="btn btn-primary" id="btnGuardar" onclick="guardarEnGoogleDrive()">☁ Guardar Reserva</button>
+                <button type="button" class="btn btn-primary" id="btnGuardar" disabled onclick="guardarEnGoogleDrive()">⏳ Cargando disponibilidad...</button>
                 <button type="button" class="btn btn-success" id="btnDescargaExcel" onclick="descargarReporteExcel()">📥 Descargar Reporte en Excel (.xlsx)</button>
             </div>
         </div>
@@ -470,7 +497,7 @@
 <!-- Modal Emergente -->
 <div class="modal-overlay" id="modalConflicto">
     <div class="modal-box">
-        <h3>⛔ HORARIO NO DISPONIBLE</h3>
+        <h3>⛔ HORA YA OCUPADA / NO DISPONIBLE</h3>
         <p id="modalTextoDetalle">No se puede realizar la reserva en este horario.</p>
         <button type="button" class="modal-btn" onclick="cerrarModal()">Entendido</button>
     </div>
@@ -478,6 +505,8 @@
 
 <script>
     const API_URL = "https://script.google.com/macros/s/AKfycbxMYiF9fsGa_DLQNV0JpKpvvYa99dKmUxwZWIaOYkPR6ECpJ-E1Ys6UOd7VOID4z9lz2Q/exec";
+    const LOCAL_PENDING_KEY = "reservas_locales_blindaje_v5";
+    const LOCAL_DELETED_KEY = "reservas_eliminadas_blindaje_v5";
 
     const catalogoEspacios = {
         Canchas: [
@@ -506,6 +535,7 @@
     let reservasNube = [];
     let operacionEscrituraEnCurso = false;
     let consultaEnCurso = false;
+    let primeraCargaCompletada = false;
     let secuenciaSincronizacion = 0;
 
     const inputFecha = document.getElementById('txtFecha');
@@ -536,7 +566,7 @@
             .replace(/^'/, "")
             .toLowerCase()
             .normalize("NFD")
-            .replace(/[\u0300-\u036f]/g, "")
+            .replace(/[̀-ͯ]/g, "")
             .replace(/\s+/g, " ")
             .trim();
     }
@@ -617,9 +647,81 @@
         return `${h}:${m}`;
     }
 
+    // Blindaje local: conserva en memoria/localStorage cualquier reserva recién creada
+    // o recién eliminada para que NUNCA se pierda ni se pueda duplicar aunque el servidor
+    // responda con caché vieja o todavía no se haya publicado la nueva versión de Apps Script.
+    function claveUnicaReserva(r) {
+        return `${normalizarFecha(r.Fecha)}|${limpiarCadena(r.Cancha)}|${a24H(r.HoraInicio)}|${a24H(r.HoraFin)}`;
+    }
+
+    function leerListaLocal(key) {
+        try {
+            const raw = localStorage.getItem(key);
+            if (!raw) return [];
+            const arr = JSON.parse(raw);
+            if (!Array.isArray(arr)) return [];
+            const limiteTiempo = Date.now() - (24 * 60 * 60 * 1000);
+            return arr.filter(x => !x._ts || x._ts > limiteTiempo);
+        } catch (e) {
+            return [];
+        }
+    }
+
+    function guardarListaLocal(key, arr) {
+        try {
+            localStorage.setItem(key, JSON.stringify(arr));
+        } catch (e) {}
+    }
+
+    function registrarReservaEnBlindajeLocal(reserva) {
+        const pendientes = leerListaLocal(LOCAL_PENDING_KEY);
+        const eliminadas = leerListaLocal(LOCAL_DELETED_KEY);
+        const fNorm = normalizarFecha(reserva.Fecha);
+        const cNorm = limpiarCadena(reserva.Cancha);
+        const hNorm = a24H(reserva.HoraInicio);
+        const clave = claveUnicaReserva(reserva);
+
+        const sinEliminada = eliminadas.filter(e => !(
+            e.Fecha === fNorm && e.Cancha === cNorm && e.HoraInicio === hNorm
+        ));
+        guardarListaLocal(LOCAL_DELETED_KEY, sinEliminada);
+
+        if (!pendientes.some(p => claveUnicaReserva(p) === clave)) {
+            pendientes.push({ ...reserva, _ts: Date.now() });
+            guardarListaLocal(LOCAL_PENDING_KEY, pendientes);
+        }
+    }
+
+    function registrarEliminacionEnBlindajeLocal(fecha, cancha, horaInicio) {
+        const fNorm = normalizarFecha(fecha);
+        const cNorm = limpiarCadena(cancha);
+        const hNorm = a24H(horaInicio);
+
+        const pendientes = leerListaLocal(LOCAL_PENDING_KEY).filter(p => !(
+            normalizarFecha(p.Fecha) === fNorm &&
+            limpiarCadena(p.Cancha) === cNorm &&
+            a24H(p.HoraInicio) === hNorm
+        ));
+        guardarListaLocal(LOCAL_PENDING_KEY, pendientes);
+
+        const eliminadas = leerListaLocal(LOCAL_DELETED_KEY);
+        eliminadas.push({ Fecha: fNorm, Cancha: cNorm, HoraInicio: hNorm, _ts: Date.now() });
+        guardarListaLocal(LOCAL_DELETED_KEY, eliminadas);
+    }
+
+    function obtenerReservasDeFechaYEspacio(fechaISO, espacio) {
+        const espLimpio = limpiarCadena(espacio);
+        return reservasNube
+            .filter(r => r.Fecha === fechaISO && limpiarCadena(r.Cancha) === espLimpio && esReservaActiva(r))
+            .sort((a, b) => a.MinInicio - b.MinInicio);
+    }
+
     function mapearReservasServidor(listaCruda) {
-        if (!Array.isArray(listaCruda)) return [];
-        return listaCruda
+        const base = Array.isArray(listaCruda) ? listaCruda : [];
+        const eliminadas = leerListaLocal(LOCAL_DELETED_KEY);
+        const pendientes = leerListaLocal(LOCAL_PENDING_KEY);
+
+        const normalizadas = base
             .map(r => {
                 const fechaNorm = normalizarFecha(r.Fecha);
                 const hIni24 = a24H(r.HoraInicio);
@@ -636,14 +738,52 @@
                     Estado: (r.Estado || "Confirmada").toString().replace(/^'/, "").trim() || "Confirmada"
                 };
             })
-            .filter(r => r.Fecha !== "" && esReservaActiva(r));
+            .filter(r => {
+                if (r.Fecha === "" || !esReservaActiva(r)) return false;
+                const fueEliminada = eliminadas.some(el =>
+                    el.Fecha === r.Fecha &&
+                    el.Cancha === limpiarCadena(r.Cancha) &&
+                    el.HoraInicio === r.HoraInicio
+                );
+                return !fueEliminada;
+            });
+
+        const clavesServidor = new Set(normalizadas.map(claveUnicaReserva));
+        const pendientesNoConfirmadosAun = [];
+
+        pendientes.forEach(p => {
+            const fechaNorm = normalizarFecha(p.Fecha);
+            const hIni24 = a24H(p.HoraInicio);
+            const hFin24 = a24H(p.HoraFin);
+            const item = {
+                Fecha: fechaNorm,
+                HoraInicio: hIni24,
+                HoraFin: hFin24,
+                MinInicio: aMinutos(hIni24),
+                MinFin: aMinutos(hFin24),
+                Horario: `${a12H(hIni24)} a ${a12H(hFin24)}`,
+                Nombre: (p.Nombre || "").toString().replace(/^'/, "").trim(),
+                Cancha: (p.Cancha || "").toString().replace(/^'/, "").trim(),
+                Estado: "Confirmada"
+            };
+            const clave = claveUnicaReserva(item);
+            if (!clavesServidor.has(clave)) {
+                normalizadas.push(item);
+                pendientesNoConfirmadosAun.push(p);
+            }
+        });
+
+        guardarListaLocal(LOCAL_PENDING_KEY, pendientesNoConfirmadosAun);
+        return normalizadas;
     }
 
     function aplicarReservasActualizadas(listaCruda) {
         reservasNube = mapearReservasServidor(listaCruda);
+        primeraCargaCompletada = true;
         const lbl = document.getElementById('lblSyncStatus');
         lbl.textContent = `🟢 Conectado con Google Drive (${reservasNube.length} reservas registradas)`;
         renderizarTablasMultiCancha();
+        actualizarSelectoresHoraDisponibles();
         verificarCruceEnVivo();
     }
 
@@ -659,6 +799,7 @@
 
         cargarOpcionesEspacios();
         renderizarTablasMultiCancha();
+        actualizarSelectoresHoraDisponibles();
         verificarCruceEnVivo();
     }
 
@@ -673,26 +814,133 @@
         });
     }
 
-    function inicializarSelectoresHora() {
+    function alCambiarEspacioOFecha() {
+        actualizarSelectoresHoraDisponibles();
+        verificarCruceEnVivo();
+    }
+
+    function alCambiarHoraInicio() {
+        actualizarSelectoresHoraDisponibles();
+        verificarCruceEnVivo();
+    }
+
+    function actualizarSelectoresHoraDisponibles() {
         const cboIni = document.getElementById('cboHoraInicio');
         const cboFin = document.getElementById('cboHoraFin');
-        cboIni.innerHTML = '<option value="">-- Inicio --</option>';
-        cboFin.innerHTML = '<option value="">-- Fin --</option>';
+        const hint = document.getElementById('lblHorasOcupadasDia');
 
+        const valorIniPrevio = cboIni.value;
+        const valorFinPrevio = cboFin.value;
+
+        const fecha = normalizarFecha(inputFecha.value);
+        const espacio = document.getElementById('cboCancha').value;
+        const hoy = obtenerFechaLocalISO();
+        const ahora = new Date();
+        const minutosActuales = (ahora.getHours() * 60) + ahora.getMinutes();
+
+        const reservasDia = obtenerReservasDeFechaYEspacio(fecha, espacio);
+
+        if (primeraCargaCompletada && fecha && espacio) {
+            if (reservasDia.length > 0) {
+                const resumenHoras = reservasDia
+                    .map(r => `<b>${escapeHtml(r.Horario)}</b> (${escapeHtml(r.Nombre)})`)
+                    .join(" • ");
+                hint.className = "ocupados-hint tiene-reservas";
+                hint.innerHTML = `⛔ <b>Hora ya ocupada en ${escapeHtml(espacio)}:</b> ${resumenHoras}`;
+            } else {
+                hint.className = "ocupados-hint todo-libre";
+                hint.innerHTML = `🟢 Todas las horas disponibles en <b>${escapeHtml(espacio)}</b> para esta fecha.`;
+            }
+        } else {
+            hint.className = "ocupados-hint";
+            hint.innerHTML = "";
+        }
+
+        // 1. Selector Desde (Inicio)
+        cboIni.innerHTML = '<option value="">-- Inicio --</option>';
         horasBase.forEach((h, index) => {
-            if (index < horasBase.length - 1) {
-                const optIni = document.createElement('option');
-                optIni.value = h;
-                optIni.textContent = a12H(h);
-                cboIni.appendChild(optIni);
+            if (index >= horasBase.length - 1) return;
+            const minSlot = aMinutos(h);
+            const opt = document.createElement('option');
+            opt.value = h;
+
+            const reservaEnSlot = reservasDia.find(r => minSlot >= r.MinInicio && minSlot < r.MinFin);
+            const esPasadaHoy = (fecha === hoy && minSlot <= minutosActuales);
+
+            if (reservaEnSlot) {
+                opt.textContent = `⛔ ${a12H(h)} — Hora ya ocupada (${reservaEnSlot.Nombre})`;
+                opt.disabled = true;
+            } else if (esPasadaHoy) {
+                opt.textContent = `⏰ ${a12H(h)} — Hora pasada`;
+                opt.disabled = true;
+            } else {
+                opt.textContent = a12H(h);
             }
-            if (index > 0) {
-                const optFin = document.createElement('option');
-                optFin.value = h;
-                optFin.textContent = a12H(h);
-                cboFin.appendChild(optFin);
-            }
+            cboIni.appendChild(opt);
         });
+        cboIni.value = valorIniPrevio;
+
+        // 2. Selector Hasta (Fin)
+        const minIniSeleccionado = valorIniPrevio ? aMinutos(valorIniPrevio) : null;
+        cboFin.innerHTML = '<option value="">-- Fin --</option>';
+        horasBase.forEach((h, index) => {
+            if (index === 0) return;
+            const minSlot = aMinutos(h);
+            const opt = document.createElement('option');
+            opt.value = h;
+
+            if (minIniSeleccionado !== null) {
+                if (minSlot <= minIniSeleccionado) {
+                    opt.textContent = `${a12H(h)} (No válida)`;
+                    opt.disabled = true;
+                } else {
+                    const cruce = reservasDia.find(r => minIniSeleccionado < r.MinFin && minSlot > r.MinInicio);
+                    if (cruce) {
+                        opt.textContent = `⛔ ${a12H(h)} — Hora ya ocupada (${cruce.Nombre})`;
+                        opt.disabled = true;
+                    } else {
+                        opt.textContent = a12H(h);
+                    }
+                }
+            } else {
+                const finDentroDeReserva = reservasDia.find(r => minSlot > r.MinInicio && minSlot <= r.MinFin);
+                const esPasadaHoy = (fecha === hoy && minSlot <= minutosActuales);
+                if (finDentroDeReserva) {
+                    opt.textContent = `⛔ ${a12H(h)} — Hora ya ocupada (${finDentroDeReserva.Nombre})`;
+                    opt.disabled = true;
+                } else if (esPasadaHoy) {
+                    opt.textContent = `⏰ ${a12H(h)} — Hora pasada`;
+                    opt.disabled = true;
+                } else {
+                    opt.textContent = a12H(h);
+                }
+            }
+            cboFin.appendChild(opt);
+        });
+        cboFin.value = valorFinPrevio;
+    }
+
+    function actualizarEstadoBotonGuardar(hayConflicto = false, mensajeBoton = "") {
+        const btnGuardar = document.getElementById('btnGuardar');
+        if (operacionEscrituraEnCurso) return;
+
+        if (!primeraCargaCompletada) {
+            btnGuardar.disabled = true;
+            btnGuardar.className = "btn btn-primary";
+            btnGuardar.textContent = "⏳ Cargando disponibilidad...";
+            return;
+        }
+
+        // Mantenemos el botón activo para que, si el usuario intenta pulsar Guardar,
+        // siempre dispare la alerta roja y el modal "HORA YA OCUPADA" en lugar de ignorar el clic.
+        btnGuardar.disabled = false;
+        if (hayConflicto) {
+            btnGuardar.className = "btn btn-conflict";
+            btnGuardar.textContent = mensajeBoton || "⛔ Hora ya ocupada";
+        } else {
+            btnGuardar.className = "btn btn-primary";
+            btnGuardar.textContent = "☁ Guardar Reserva";
+        }
     }
 
     function mostrarModalAlerta(cancha, fecha, horario, nombre) {
@@ -701,7 +949,7 @@
         txt.innerHTML = `
             📍 <b>Espacio:</b> ${escapeHtml(cancha)}<br>
             📅 <b>Fecha:</b> ${escapeHtml(fecha)}<br>
-            ⏰ <b>Horario:</b> ${escapeHtml(horario)}<br>
+            ⏰ <b>Hora ya ocupada:</b> ${escapeHtml(horario)}<br>
             👤 <b>Reservado por:</b> ${escapeHtml(nombre)}
         `;
         modal.style.display = "flex";
@@ -727,12 +975,14 @@
         }
 
         renderizarTablasMultiCancha();
+        actualizarSelectoresHoraDisponibles();
         verificarCruceEnVivo();
     }
 
     function irAHoy() {
         inputFecha.value = obtenerFechaLocalISO();
         renderizarTablasMultiCancha();
+        actualizarSelectoresHoraDisponibles();
         verificarCruceEnVivo();
     }
 
@@ -743,6 +993,7 @@
             inputFecha.value = hoy;
         }
         renderizarTablasMultiCancha();
+        actualizarSelectoresHoraDisponibles();
         verificarCruceEnVivo();
     }
 
@@ -782,6 +1033,9 @@
                 lbl.textContent = `🟠 Aviso del servidor: ${data.mensaje || 'Error de lectura'}`;
             }
         } catch (e) {
+            if (!primeraCargaCompletada) {
+                aplicarReservasActualizadas([]);
+            }
             lbl.textContent = `🟡 Sin conexión temporal (${reservasNube.length} reservas en memoria)`;
         } finally {
             consultaEnCurso = false;
@@ -822,10 +1076,7 @@
             const iconoHeader = moduloActual === 'Canchas' ? '🏟️' : '🌊';
             col.innerHTML = `<div class="cancha-title">${iconoHeader} ${escapeHtml(esp)}</div>`;
 
-            const espLimpio = limpiarCadena(esp);
-            const reservasDelDia = reservasNube
-                .filter(r => r.Fecha === fechaActual && limpiarCadena(r.Cancha) === espLimpio && esReservaActiva(r))
-                .sort((a, b) => a.MinInicio - b.MinInicio);
+            const reservasDelDia = obtenerReservasDeFechaYEspacio(fechaActual, esp);
 
             if (reservasDelDia.length === 0) {
                 const item = document.createElement('div');
@@ -873,17 +1124,41 @@
         const espacio = document.getElementById('cboCancha').value;
         const hoy = obtenerFechaLocalISO();
 
-        if (!fecha) return false;
-
-        if (fecha < hoy) {
-            mostrarMensaje("⛔ No puedes reservar en una fecha que ya pasó.", "error");
+        if (!fecha) {
+            actualizarEstadoBotonGuardar(false);
             return false;
         }
 
-        if (!horaInicio || !horaFin || !espacio) return false;
+        if (fecha < hoy) {
+            mostrarMensaje("⛔ No puedes reservar en una fecha que ya pasó.", "error");
+            actualizarEstadoBotonGuardar(true, "⛔ Fecha pasada");
+            return false;
+        }
+
+        if (horaInicio && espacio) {
+            const minIni = aMinutos(horaInicio);
+            const reservasDia = obtenerReservasDeFechaYEspacio(fecha, espacio);
+            const choqueInicio = reservasDia.find(r => minIni >= r.MinInicio && minIni < r.MinFin);
+            if (choqueInicio) {
+                const hConflict12 = `${a12H(choqueInicio.HoraInicio)} a ${a12H(choqueInicio.HoraFin)}`;
+                mostrarMensaje(`⛔ <strong>${escapeHtml(espacio)}</strong>: HORA YA OCUPADA (${hConflict12}) por <strong>${escapeHtml(choqueInicio.Nombre)}</strong>.`, "error");
+                actualizarEstadoBotonGuardar(true, "⛔ Hora ya ocupada");
+                return true;
+            }
+        }
+
+        if (!horaInicio || !horaFin || !espacio) {
+            const box = document.getElementById('statusAlert');
+            if (box.classList.contains('status-error')) {
+                box.style.display = "none";
+            }
+            actualizarEstadoBotonGuardar(false);
+            return false;
+        }
 
         if (aMinutos(horaInicio) >= aMinutos(horaFin)) {
             mostrarMensaje("⚠️ La hora final debe ser posterior a la hora de inicio.", "error");
+            actualizarEstadoBotonGuardar(true, "⚠️ Horario inválido");
             return false;
         }
 
@@ -892,6 +1167,7 @@
             const minutosActuales = (ahora.getHours() * 60) + ahora.getMinutes();
             if (aMinutos(horaInicio) <= minutosActuales) {
                 mostrarMensaje("⛔ La hora de inicio seleccionada ya pasó. Elige un horario futuro.", "error");
+                actualizarEstadoBotonGuardar(true, "⛔ Hora pasada");
                 return false;
             }
         }
@@ -900,13 +1176,15 @@
 
         if (conflicto) {
             const hConflict12 = `${a12H(conflicto.HoraInicio)} a ${a12H(conflicto.HoraFin)}`;
-            mostrarMensaje(`⛔ <strong>${escapeHtml(espacio)}</strong> YA ESTÁ RESERVADO de ${hConflict12} por <strong>${escapeHtml(conflicto.Nombre)}</strong>.`, "error");
+            mostrarMensaje(`⛔ <strong>${escapeHtml(espacio)}</strong>: HORA YA OCUPADA (${hConflict12}) por <strong>${escapeHtml(conflicto.Nombre)}</strong>.`, "error");
+            actualizarEstadoBotonGuardar(true, "⛔ Hora ya ocupada");
             return true;
         } else {
             const box = document.getElementById('statusAlert');
             if (box.classList.contains('status-error')) {
                 box.style.display = "none";
             }
+            actualizarEstadoBotonGuardar(false);
             return false;
         }
     }
@@ -951,6 +1229,11 @@
     async function guardarEnGoogleDrive() {
         if (operacionEscrituraEnCurso) return;
 
+        if (!primeraCargaCompletada) {
+            mostrarMensaje("⏳ Espera un momento mientras se sincronizan las reservas existentes...", "warn");
+            return;
+        }
+
         const fecha = normalizarFecha(inputFecha.value);
         const horaInicio = document.getElementById('cboHoraInicio').value;
         const horaFin = document.getElementById('cboHoraFin').value;
@@ -985,42 +1268,52 @@
         const conflictoLocal = buscarConflicto(fecha, espacio, horaInicio, horaFin);
         if (conflictoLocal) {
             const hConflict12 = `${a12H(conflictoLocal.HoraInicio)} a ${a12H(conflictoLocal.HoraFin)}`;
-            mostrarMensaje(`⛔ <strong>${escapeHtml(espacio)}</strong> ya está reservado de ${hConflict12} por <strong>${escapeHtml(conflictoLocal.Nombre)}</strong>.`, "error");
+            mostrarMensaje(`⛔ <strong>${escapeHtml(espacio)}</strong>: HORA YA OCUPADA (${hConflict12}) por <strong>${escapeHtml(conflictoLocal.Nombre)}</strong>.`, "error");
             mostrarModalAlerta(espacio, fecha, hConflict12, conflictoLocal.Nombre);
+            actualizarEstadoBotonGuardar(true, "⛔ Hora ya ocupada");
             return;
         }
 
         const horario12H = `${a12H(horaInicio)} a ${a12H(horaFin)}`;
         const btnGuardar = document.getElementById('btnGuardar');
-        const textoOriginalBtn = btnGuardar.textContent;
 
         operacionEscrituraEnCurso = true;
         secuenciaSincronizacion++;
         btnGuardar.disabled = true;
+        btnGuardar.className = "btn btn-primary";
         btnGuardar.textContent = "⏳ Guardando y verificando...";
         mostrarMensaje("⏳ Guardando reserva en Google Sheets...", "warn");
+
+        const nuevaReservaObj = {
+            Fecha: fecha,
+            HoraInicio: a24H(horaInicio),
+            HoraFin: a24H(horaFin),
+            Horario: horario12H,
+            Nombre: nombre,
+            Cancha: espacio,
+            Estado: "Confirmada"
+        };
 
         try {
             const resultado = await enviarPeticionServidor({
                 accion: "guardar",
-                Fecha: fecha,
-                HoraInicio: a24H(horaInicio),
-                HoraFin: a24H(horaFin),
-                Horario: horario12H,
-                Nombre: nombre,
-                Cancha: espacio
+                ...nuevaReservaObj
             });
 
             if (resultado && resultado.ok) {
+                registrarReservaEnBlindajeLocal(nuevaReservaObj);
+
                 if (Array.isArray(resultado.reservas)) {
                     aplicarReservasActualizadas(resultado.reservas);
                 } else {
+                    aplicarReservasActualizadas(reservasNube);
                     await consultarDisponibilidadNube(true);
                 }
 
                 document.getElementById('cboHoraInicio').value = '';
                 document.getElementById('cboHoraFin').value = '';
                 document.getElementById('txtNombre').value = '';
+                actualizarSelectoresHoraDisponibles();
                 mostrarMensaje(`✅ ¡Reserva confirmada y guardada en <strong>${escapeHtml(espacio)}</strong> (${horario12H})!`, "ok");
             } else if (resultado && resultado.error === "CONFLICT") {
                 if (Array.isArray(resultado.reservas)) {
@@ -1029,7 +1322,7 @@
                 const c = resultado.conflicto;
                 const hC = c ? `${a12H(c.HoraInicio)} a ${a12H(c.HoraFin)}` : horario12H;
                 const nomC = c ? c.Nombre : "otro cliente";
-                mostrarMensaje(`⛔ <strong>${escapeHtml(espacio)}</strong> ya fue reservado de ${hC} por <strong>${escapeHtml(nomC)}</strong>.`, "error");
+                mostrarMensaje(`⛔ <strong>${escapeHtml(espacio)}</strong>: HORA YA OCUPADA (${hC}) por <strong>${escapeHtml(nomC)}</strong>.`, "error");
                 mostrarModalAlerta(espacio, fecha, hC, nomC);
             } else {
                 mostrarMensaje(`⚠️ No se pudo confirmar el guardado: ${escapeHtml(resultado && resultado.mensaje ? resultado.mensaje : 'Error desconocido')}`, "error");
@@ -1038,8 +1331,7 @@
             mostrarMensaje("❌ Error de conexión al guardar en Google Drive. Verifica tu internet e intenta de nuevo.", "error");
         } finally {
             operacionEscrituraEnCurso = false;
-            btnGuardar.disabled = false;
-            btnGuardar.textContent = textoOriginalBtn;
+            verificarCruceEnVivo();
         }
     }
 
@@ -1064,9 +1356,12 @@
                 HoraInicio: a24H(horaInicio)
             });
 
+            registrarEliminacionEnBlindajeLocal(fecha, espacio, horaInicio);
+
             if (Array.isArray(resultado && resultado.reservas)) {
                 aplicarReservasActualizadas(resultado.reservas);
             } else {
+                aplicarReservasActualizadas(reservasNube);
                 await consultarDisponibilidadNube(true);
             }
 
@@ -1079,6 +1374,7 @@
             mostrarMensaje("❌ Error de conexión al cancelar la reserva. Intenta nuevamente.", "error");
         } finally {
             operacionEscrituraEnCurso = false;
+            verificarCruceEnVivo();
         }
     }
 
@@ -1213,7 +1509,7 @@
     }
 
     cargarOpcionesEspacios();
-    inicializarSelectoresHora();
+    actualizarSelectoresHoraDisponibles();
     consultarDisponibilidadNube(true);
 
     setInterval(() => {

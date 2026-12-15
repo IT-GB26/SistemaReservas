@@ -23,7 +23,7 @@
         }
         .main-wrapper {
             display: grid;
-            grid-template-columns: 440px 1fr;
+            grid-template-columns: 430px 1fr;
             gap: 24px;
             width: 100%;
             max-width: 1400px;
@@ -91,10 +91,10 @@
         }
 
         .form-body {
-            padding: 24px;
+            padding: 26px;
             display: flex;
             flex-direction: column;
-            gap: 15px;
+            gap: 16px;
         }
 
         .category-switcher {
@@ -141,7 +141,7 @@
             padding: 12px 14px;
             border: 1.5px solid #cbd5e1;
             border-radius: 10px;
-            font-size: 0.92rem;
+            font-size: 0.95rem;
             outline: none;
             width: 100%;
             background-color: #ffffff;
@@ -150,30 +150,6 @@
         .form-control:focus {
             border-color: #2563eb;
             box-shadow: 0 0 0 3px rgba(37, 99, 235, 0.15);
-        }
-        .form-control option:disabled {
-            color: #b91c1c;
-            background-color: #fef2f2;
-            font-weight: 600;
-        }
-        .ocupados-hint {
-            font-size: 0.8rem;
-            padding: 9px 11px;
-            border-radius: 8px;
-            line-height: 1.4;
-            display: none;
-        }
-        .ocupados-hint.tiene-reservas {
-            display: block;
-            background-color: #fef2f2;
-            border: 1.5px solid #fca5a5;
-            color: #991b1b;
-        }
-        .ocupados-hint.todo-libre {
-            display: block;
-            background-color: #f0fdf4;
-            border: 1px solid #bbf7d0;
-            color: #166534;
         }
         .date-nav-bar {
             display: flex;
@@ -199,7 +175,7 @@
             display: flex;
             flex-direction: column;
             gap: 10px;
-            margin-top: 6px;
+            margin-top: 8px;
         }
         .btn {
             padding: 14px;
@@ -446,13 +422,13 @@
 
             <div class="form-group">
                 <label for="cboCancha" id="lblEspacio">Cancha / Sede:</label>
-                <select id="cboCancha" class="form-control" onchange="alCambiarEspacioOFecha()"></select>
+                <select id="cboCancha" class="form-control" onchange="verificarCruceEnVivo()"></select>
             </div>
 
             <div class="time-row">
                 <div class="form-group">
                     <label for="cboHoraInicio">Desde (Inicio):</label>
-                    <select id="cboHoraInicio" class="form-control" onchange="alCambiarHoraInicio()">
+                    <select id="cboHoraInicio" class="form-control" onchange="verificarCruceEnVivo()">
                         <option value="">-- Inicio --</option>
                     </select>
                 </div>
@@ -463,8 +439,6 @@
                     </select>
                 </div>
             </div>
-
-            <div id="lblHorasOcupadasDia" class="ocupados-hint"></div>
 
             <div class="form-group">
                 <label for="txtNombre">Nombre del Titular / Cliente:</label>
@@ -497,7 +471,7 @@
 <!-- Modal Emergente -->
 <div class="modal-overlay" id="modalConflicto">
     <div class="modal-box">
-        <h3>⛔ HORA YA OCUPADA / NO DISPONIBLE</h3>
+        <h3>⛔ YA NO SE PUEDE UTILIZAR ESTA HORA</h3>
         <p id="modalTextoDetalle">No se puede realizar la reserva en este horario.</p>
         <button type="button" class="modal-btn" onclick="cerrarModal()">Entendido</button>
     </div>
@@ -505,8 +479,8 @@
 
 <script>
     const API_URL = "https://script.google.com/macros/s/AKfycbxMYiF9fsGa_DLQNV0JpKpvvYa99dKmUxwZWIaOYkPR6ECpJ-E1Ys6UOd7VOID4z9lz2Q/exec";
-    const LOCAL_PENDING_KEY = "reservas_locales_blindaje_v5";
-    const LOCAL_DELETED_KEY = "reservas_eliminadas_blindaje_v5";
+    const LOCAL_PENDING_KEY = "reservas_locales_blindaje_v6";
+    const LOCAL_DELETED_KEY = "reservas_eliminadas_blindaje_v6";
 
     const catalogoEspacios = {
         Canchas: [
@@ -566,7 +540,7 @@
             .replace(/^'/, "")
             .toLowerCase()
             .normalize("NFD")
-            .replace(/[̀-ͯ]/g, "")
+            .replace(/[\u0300-\u036f]/g, "")
             .replace(/\s+/g, " ")
             .trim();
     }
@@ -647,9 +621,6 @@
         return `${h}:${m}`;
     }
 
-    // Blindaje local: conserva en memoria/localStorage cualquier reserva recién creada
-    // o recién eliminada para que NUNCA se pierda ni se pueda duplicar aunque el servidor
-    // responda con caché vieja o todavía no se haya publicado la nueva versión de Apps Script.
     function claveUnicaReserva(r) {
         return `${normalizarFecha(r.Fecha)}|${limpiarCadena(r.Cancha)}|${a24H(r.HoraInicio)}|${a24H(r.HoraFin)}`;
     }
@@ -783,7 +754,6 @@
         const lbl = document.getElementById('lblSyncStatus');
         lbl.textContent = `🟢 Conectado con Google Drive (${reservasNube.length} reservas registradas)`;
         renderizarTablasMultiCancha();
-        actualizarSelectoresHoraDisponibles();
         verificarCruceEnVivo();
     }
 
@@ -799,7 +769,6 @@
 
         cargarOpcionesEspacios();
         renderizarTablasMultiCancha();
-        actualizarSelectoresHoraDisponibles();
         verificarCruceEnVivo();
     }
 
@@ -814,110 +783,26 @@
         });
     }
 
-    function alCambiarEspacioOFecha() {
-        actualizarSelectoresHoraDisponibles();
-        verificarCruceEnVivo();
-    }
-
-    function alCambiarHoraInicio() {
-        actualizarSelectoresHoraDisponibles();
-        verificarCruceEnVivo();
-    }
-
-    function actualizarSelectoresHoraDisponibles() {
+    function inicializarSelectoresHora() {
         const cboIni = document.getElementById('cboHoraInicio');
         const cboFin = document.getElementById('cboHoraFin');
-        const hint = document.getElementById('lblHorasOcupadasDia');
-
-        const valorIniPrevio = cboIni.value;
-        const valorFinPrevio = cboFin.value;
-
-        const fecha = normalizarFecha(inputFecha.value);
-        const espacio = document.getElementById('cboCancha').value;
-        const hoy = obtenerFechaLocalISO();
-        const ahora = new Date();
-        const minutosActuales = (ahora.getHours() * 60) + ahora.getMinutes();
-
-        const reservasDia = obtenerReservasDeFechaYEspacio(fecha, espacio);
-
-        if (primeraCargaCompletada && fecha && espacio) {
-            if (reservasDia.length > 0) {
-                const resumenHoras = reservasDia
-                    .map(r => `<b>${escapeHtml(r.Horario)}</b> (${escapeHtml(r.Nombre)})`)
-                    .join(" • ");
-                hint.className = "ocupados-hint tiene-reservas";
-                hint.innerHTML = `⛔ <b>Hora ya ocupada en ${escapeHtml(espacio)}:</b> ${resumenHoras}`;
-            } else {
-                hint.className = "ocupados-hint todo-libre";
-                hint.innerHTML = `🟢 Todas las horas disponibles en <b>${escapeHtml(espacio)}</b> para esta fecha.`;
-            }
-        } else {
-            hint.className = "ocupados-hint";
-            hint.innerHTML = "";
-        }
-
-        // 1. Selector Desde (Inicio)
         cboIni.innerHTML = '<option value="">-- Inicio --</option>';
-        horasBase.forEach((h, index) => {
-            if (index >= horasBase.length - 1) return;
-            const minSlot = aMinutos(h);
-            const opt = document.createElement('option');
-            opt.value = h;
-
-            const reservaEnSlot = reservasDia.find(r => minSlot >= r.MinInicio && minSlot < r.MinFin);
-            const esPasadaHoy = (fecha === hoy && minSlot <= minutosActuales);
-
-            if (reservaEnSlot) {
-                opt.textContent = `⛔ ${a12H(h)} — Hora ya ocupada (${reservaEnSlot.Nombre})`;
-                opt.disabled = true;
-            } else if (esPasadaHoy) {
-                opt.textContent = `⏰ ${a12H(h)} — Hora pasada`;
-                opt.disabled = true;
-            } else {
-                opt.textContent = a12H(h);
-            }
-            cboIni.appendChild(opt);
-        });
-        cboIni.value = valorIniPrevio;
-
-        // 2. Selector Hasta (Fin)
-        const minIniSeleccionado = valorIniPrevio ? aMinutos(valorIniPrevio) : null;
         cboFin.innerHTML = '<option value="">-- Fin --</option>';
-        horasBase.forEach((h, index) => {
-            if (index === 0) return;
-            const minSlot = aMinutos(h);
-            const opt = document.createElement('option');
-            opt.value = h;
 
-            if (minIniSeleccionado !== null) {
-                if (minSlot <= minIniSeleccionado) {
-                    opt.textContent = `${a12H(h)} (No válida)`;
-                    opt.disabled = true;
-                } else {
-                    const cruce = reservasDia.find(r => minIniSeleccionado < r.MinFin && minSlot > r.MinInicio);
-                    if (cruce) {
-                        opt.textContent = `⛔ ${a12H(h)} — Hora ya ocupada (${cruce.Nombre})`;
-                        opt.disabled = true;
-                    } else {
-                        opt.textContent = a12H(h);
-                    }
-                }
-            } else {
-                const finDentroDeReserva = reservasDia.find(r => minSlot > r.MinInicio && minSlot <= r.MinFin);
-                const esPasadaHoy = (fecha === hoy && minSlot <= minutosActuales);
-                if (finDentroDeReserva) {
-                    opt.textContent = `⛔ ${a12H(h)} — Hora ya ocupada (${finDentroDeReserva.Nombre})`;
-                    opt.disabled = true;
-                } else if (esPasadaHoy) {
-                    opt.textContent = `⏰ ${a12H(h)} — Hora pasada`;
-                    opt.disabled = true;
-                } else {
-                    opt.textContent = a12H(h);
-                }
+        horasBase.forEach((h, index) => {
+            if (index < horasBase.length - 1) {
+                const optIni = document.createElement('option');
+                optIni.value = h;
+                optIni.textContent = a12H(h);
+                cboIni.appendChild(optIni);
             }
-            cboFin.appendChild(opt);
+            if (index > 0) {
+                const optFin = document.createElement('option');
+                optFin.value = h;
+                optFin.textContent = a12H(h);
+                cboFin.appendChild(optFin);
+            }
         });
-        cboFin.value = valorFinPrevio;
     }
 
     function actualizarEstadoBotonGuardar(hayConflicto = false, mensajeBoton = "") {
@@ -931,12 +816,10 @@
             return;
         }
 
-        // Mantenemos el botón activo para que, si el usuario intenta pulsar Guardar,
-        // siempre dispare la alerta roja y el modal "HORA YA OCUPADA" en lugar de ignorar el clic.
         btnGuardar.disabled = false;
         if (hayConflicto) {
             btnGuardar.className = "btn btn-conflict";
-            btnGuardar.textContent = mensajeBoton || "⛔ Hora ya ocupada";
+            btnGuardar.textContent = mensajeBoton || "⛔ Ya no se puede utilizar esta hora";
         } else {
             btnGuardar.className = "btn btn-primary";
             btnGuardar.textContent = "☁ Guardar Reserva";
@@ -949,7 +832,7 @@
         txt.innerHTML = `
             📍 <b>Espacio:</b> ${escapeHtml(cancha)}<br>
             📅 <b>Fecha:</b> ${escapeHtml(fecha)}<br>
-            ⏰ <b>Hora ya ocupada:</b> ${escapeHtml(horario)}<br>
+            ⏰ <b>Hora ocupada:</b> ${escapeHtml(horario)}<br>
             👤 <b>Reservado por:</b> ${escapeHtml(nombre)}
         `;
         modal.style.display = "flex";
@@ -975,14 +858,12 @@
         }
 
         renderizarTablasMultiCancha();
-        actualizarSelectoresHoraDisponibles();
         verificarCruceEnVivo();
     }
 
     function irAHoy() {
         inputFecha.value = obtenerFechaLocalISO();
         renderizarTablasMultiCancha();
-        actualizarSelectoresHoraDisponibles();
         verificarCruceEnVivo();
     }
 
@@ -993,7 +874,6 @@
             inputFecha.value = hoy;
         }
         renderizarTablasMultiCancha();
-        actualizarSelectoresHoraDisponibles();
         verificarCruceEnVivo();
     }
 
@@ -1135,14 +1015,15 @@
             return false;
         }
 
+        // Si ya eligió una hora de inicio que cae dentro de un horario reservado, avisar de inmediato
         if (horaInicio && espacio) {
             const minIni = aMinutos(horaInicio);
             const reservasDia = obtenerReservasDeFechaYEspacio(fecha, espacio);
             const choqueInicio = reservasDia.find(r => minIni >= r.MinInicio && minIni < r.MinFin);
             if (choqueInicio) {
                 const hConflict12 = `${a12H(choqueInicio.HoraInicio)} a ${a12H(choqueInicio.HoraFin)}`;
-                mostrarMensaje(`⛔ <strong>${escapeHtml(espacio)}</strong>: HORA YA OCUPADA (${hConflict12}) por <strong>${escapeHtml(choqueInicio.Nombre)}</strong>.`, "error");
-                actualizarEstadoBotonGuardar(true, "⛔ Hora ya ocupada");
+                mostrarMensaje(`⛔ <strong>${escapeHtml(espacio)}</strong>: Ya no se puede utilizar esta hora (${hConflict12} reservado por <strong>${escapeHtml(choqueInicio.Nombre)}</strong>).`, "error");
+                actualizarEstadoBotonGuardar(true, "⛔ Ya no se puede utilizar esta hora");
                 return true;
             }
         }
@@ -1176,8 +1057,8 @@
 
         if (conflicto) {
             const hConflict12 = `${a12H(conflicto.HoraInicio)} a ${a12H(conflicto.HoraFin)}`;
-            mostrarMensaje(`⛔ <strong>${escapeHtml(espacio)}</strong>: HORA YA OCUPADA (${hConflict12}) por <strong>${escapeHtml(conflicto.Nombre)}</strong>.`, "error");
-            actualizarEstadoBotonGuardar(true, "⛔ Hora ya ocupada");
+            mostrarMensaje(`⛔ <strong>${escapeHtml(espacio)}</strong>: Ya no se puede utilizar esta hora (${hConflict12} reservado por <strong>${escapeHtml(conflicto.Nombre)}</strong>).`, "error");
+            actualizarEstadoBotonGuardar(true, "⛔ Ya no se puede utilizar esta hora");
             return true;
         } else {
             const box = document.getElementById('statusAlert');
@@ -1268,9 +1149,9 @@
         const conflictoLocal = buscarConflicto(fecha, espacio, horaInicio, horaFin);
         if (conflictoLocal) {
             const hConflict12 = `${a12H(conflictoLocal.HoraInicio)} a ${a12H(conflictoLocal.HoraFin)}`;
-            mostrarMensaje(`⛔ <strong>${escapeHtml(espacio)}</strong>: HORA YA OCUPADA (${hConflict12}) por <strong>${escapeHtml(conflictoLocal.Nombre)}</strong>.`, "error");
+            mostrarMensaje(`⛔ <strong>${escapeHtml(espacio)}</strong>: Ya no se puede utilizar esta hora (${hConflict12} reservado por <strong>${escapeHtml(conflictoLocal.Nombre)}</strong>).`, "error");
             mostrarModalAlerta(espacio, fecha, hConflict12, conflictoLocal.Nombre);
-            actualizarEstadoBotonGuardar(true, "⛔ Hora ya ocupada");
+            actualizarEstadoBotonGuardar(true, "⛔ Ya no se puede utilizar esta hora");
             return;
         }
 
@@ -1313,7 +1194,6 @@
                 document.getElementById('cboHoraInicio').value = '';
                 document.getElementById('cboHoraFin').value = '';
                 document.getElementById('txtNombre').value = '';
-                actualizarSelectoresHoraDisponibles();
                 mostrarMensaje(`✅ ¡Reserva confirmada y guardada en <strong>${escapeHtml(espacio)}</strong> (${horario12H})!`, "ok");
             } else if (resultado && resultado.error === "CONFLICT") {
                 if (Array.isArray(resultado.reservas)) {
@@ -1322,7 +1202,7 @@
                 const c = resultado.conflicto;
                 const hC = c ? `${a12H(c.HoraInicio)} a ${a12H(c.HoraFin)}` : horario12H;
                 const nomC = c ? c.Nombre : "otro cliente";
-                mostrarMensaje(`⛔ <strong>${escapeHtml(espacio)}</strong>: HORA YA OCUPADA (${hC}) por <strong>${escapeHtml(nomC)}</strong>.`, "error");
+                mostrarMensaje(`⛔ <strong>${escapeHtml(espacio)}</strong>: Ya no se puede utilizar esta hora (${hC} reservado por <strong>${escapeHtml(nomC)}</strong>).`, "error");
                 mostrarModalAlerta(espacio, fecha, hC, nomC);
             } else {
                 mostrarMensaje(`⚠️ No se pudo confirmar el guardado: ${escapeHtml(resultado && resultado.mensaje ? resultado.mensaje : 'Error desconocido')}`, "error");
@@ -1509,7 +1389,7 @@
     }
 
     cargarOpcionesEspacios();
-    actualizarSelectoresHoraDisponibles();
+    inicializarSelectoresHora();
     consultarDisponibilidadNube(true);
 
     setInterval(() => {
